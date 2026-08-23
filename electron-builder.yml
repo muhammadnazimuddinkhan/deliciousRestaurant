@@ -2,6 +2,7 @@ appId: com.delicious.restaurant
 productName: Delicious Restaurant
 electronDist: node_modules/electron/dist
 directories:
+  buildResources: assets
   output: release
 files:
   - dist/**/*

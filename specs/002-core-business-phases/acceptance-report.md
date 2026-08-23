@@ -1,5 +1,5 @@
-﻿# PHASE: 2-8 Core Business + 9 Hardening + 10 Packaging (+11 Acceptance)
-STATUS: COMPLETED
+# PHASE: 2-8 Core Business + 9 Hardening + 10 Packaging (+11 Acceptance)
+STATUS: COMPLETED / APPROVED
 
 Implemented:
 - P2 Menu: categories/items CRUD, cent pricing, availability toggles, used-item deactivate rule
@@ -42,7 +42,7 @@ Manual Verification:
 Known Issues:
 - Card payments are recorded manually (no gateway) - per approved scope
 - Session store is in-memory (sign-out on app restart) - acceptable single-workstation Phase 8 scope
-- No custom application icon yet (default Electron icon in installer)
+- Application icon (brand mark, assets/icon.png) generated and embedded; verified in built installer
 
 Security Concerns:
 - None open for phase scope. Passwords never stored/logged in plaintext; renderer has no DB access; IPC allowlisted.
