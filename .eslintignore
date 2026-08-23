@@ -1,0 +1,6 @@
+﻿tests/e2e/
+.eslintrc.cjs
+node_modules/
+dist/
+dist-electron/
+coverage/

@@ -1,0 +1,14 @@
+﻿{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "types": ["node"],
+    "outDir": "dist-electron",
+    "rootDir": ".",
+    "noEmit": false,
+    "lib": ["ES2022"],
+    "sourceMap": false
+  },
+  "include": ["electron/**/*.ts", "server/**/*.ts"],
+  "exclude": ["**/*.test.ts", "**/*.spec.ts", "node_modules", "dist", "dist-electron"]
+}

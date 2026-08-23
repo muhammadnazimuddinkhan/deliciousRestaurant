@@ -1,0 +1,189 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model AppInitMarker {
+  id            Int      @id @default(1)
+  schemaVersion Int      @default(1)
+  initializedAt DateTime @default(now())
+}
+
+model ApplicationSetting {
+  id          Int     @id @default(autoincrement())
+  key         String  @unique
+  value       String?
+  description String
+  isSensitive Boolean @default(false)
+}
+
+model LogEntry {
+  id        Int      @id @default(autoincrement())
+  timestamp DateTime @default(now())
+  severity  String
+  message   String
+  context   String?
+
+  @@index([timestamp])
+}
+
+model Category {
+  id          Int        @id @default(autoincrement())
+  name        String     @unique
+  description String?
+  sortOrder   Int        @default(0)
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  items       MenuItem[]
+}
+
+model MenuItem {
+  id          Int                    @id @default(autoincrement())
+  categoryId  Int
+  category    Category               @relation(fields: [categoryId], references: [id])
+  name        String                 @unique
+  description String?
+  priceCents  Int
+  isAvailable Boolean                @default(true)
+  isActive    Boolean                @default(true)
+  sortOrder   Int                    @default(0)
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+  recipeLinks MenuItemInventoryLink[]
+  orderItems  OrderItem[]
+
+  @@index([categoryId])
+}
+
+model InventoryItem {
+  id                Int                     @id @default(autoincrement())
+  name              String                  @unique
+  unit              String
+  quantity          Float                   @default(0)
+  lowStockThreshold Float                   @default(0)
+  isActive          Boolean                 @default(true)
+  createdAt         DateTime                @default(now())
+  movements         StockMovement[]
+  recipeLinks       MenuItemInventoryLink[]
+}
+
+model MenuItemInventoryLink {
+  id              Int           @id @default(autoincrement())
+  menuItemId      Int
+  menuItem        MenuItem      @relation(fields: [menuItemId], references: [id])
+  inventoryItemId Int
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id])
+  quantityPerUnit Float
+
+  @@unique([menuItemId, inventoryItemId])
+}
+
+model StockMovement {
+  id              Int           @id @default(autoincrement())
+  inventoryItemId Int
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id])
+  deltaQuantity   Float
+  reason          String
+  operationType   String
+  referenceType   String?
+  referenceId     Int?
+  userId          Int?
+  createdAt       DateTime      @default(now())
+
+  @@index([inventoryItemId])
+  @@index([createdAt])
+}
+
+model Order {
+  id             Int         @id @default(autoincrement())
+  status         String
+  kitchenStatus  String?
+  subtotalCents  Int         @default(0)
+  discountCents  Int         @default(0)
+  taxRateBps     Int         @default(0)
+  taxCents       Int         @default(0)
+  totalCents     Int         @default(0)
+  discountReason String?
+  notes          String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  paidAt         DateTime?
+  orderItems     OrderItem[]
+  payments       Payment[]
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id             Int       @id @default(autoincrement())
+  orderId        Int
+  order          Order     @relation(fields: [orderId], references: [id])
+  menuItemId     Int
+  menuItem       MenuItem  @relation(fields: [menuItemId], references: [id])
+  nameSnapshot   String
+  unitPriceCents Int
+  quantity       Int
+  lineTotalCents Int
+
+  @@index([orderId])
+}
+
+model Payment {
+  id           Int       @id @default(autoincrement())
+  orderId      Int
+  order        Order     @relation(fields: [orderId], references: [id])
+  method       String
+  amountCents  Int
+  tenderedCents Int?
+  changeCents  Int       @default(0)
+  status       String
+  refundReason String?
+  refundedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([orderId])
+  @@index([status])
+}
+
+model CashDrawerSession {
+  id                Int       @id @default(autoincrement())
+  status            String
+  openingFloatCents Int
+  expectedCashCents Int?
+  countedCashCents  Int?
+  varianceCents     Int?
+  openedByUserId    Int?
+  closedByUserId    Int?
+  openedAt          DateTime  @default(now())
+  closedAt          DateTime?
+
+  @@index([status])
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  username     String   @unique
+  passwordHash String
+  passwordSalt String
+  role         String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  lastLoginAt  DateTime?
+}
+
+model AuditEvent {
+  id         Int      @id @default(autoincrement())
+  userId     Int?
+  action     String
+  entityType String?
+  entityId   Int?
+  detail     String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+}
