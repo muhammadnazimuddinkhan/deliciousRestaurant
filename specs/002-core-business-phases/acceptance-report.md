@@ -1,6 +1,17 @@
 # PHASE: 2-8 Core Business + 9 Hardening + 10 Packaging (+11 Acceptance)
 STATUS: COMPLETED / APPROVED
 
+## Current Acceptance Status (2026-08-23)
+
+* Automated verification: PASS
+* Tests: PASS (47 Vitest + 4 Playwright Electron)
+* Build: PASS
+* Installer: Delicious Restaurant Setup 0.1.0.exe
+* Clean Windows 10/11 installation test: PASS (user-approved 2026-08-23)
+* Phase 11: FINAL ACCEPTANCE COMPLETE
+
+All acceptance gates closed. Architectural decision recorded in history/adr/0001-rpc-transport-and-schema-bootstrap.md.
+
 Implemented:
 - P2 Menu: categories/items CRUD, cent pricing, availability toggles, used-item deactivate rule
 - P3 POS: draft->confirm->pay lifecycle; server-side totals; manager-gated discounts; bps tax with half-up rounding; kitchen queue entry on confirm
