@@ -165,7 +165,8 @@ export type InitResult = { status: "created" | "reused" | "repaired" };
 
 export async function ensureSchema(prisma: PrismaClient): Promise<InitResult> {
   const markerVersion =
-    (await prisma.appInitMarker.findUnique({ where: { id: 1 } }).catch(() => null))?.schemaVersion ?? 0;
+    (await prisma.appInitMarker.findUnique({ where: { id: 1 } }).catch(() => null))
+      ?.schemaVersion ?? 0;
   if (markerVersion > 0) {
     await logger.info("Database schema verified", { status: "reused" });
     return { status: "reused" };

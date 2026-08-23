@@ -9,6 +9,11 @@ files:
   - dist-electron/**/*
   - package.json
   - node_modules/**/*
+  - node_modules/.prisma/**/*
+afterPack: ./scripts/after-pack-prisma.js
+asar: false
+asarUnpack:
+  - "**/*.node"
 win:
   target: nsis
 nsis:

@@ -12,7 +12,7 @@ test.describe("US1 - shell launch", () => {
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "delicious-e2e-"));
     electronApp = await _electron.launch({
       args: [path.join(process.cwd(), "dist-electron", "electron", "main.js")],
-      env: { ...process.env, APP_DATA_DIR: dataDir, NODE_ENV: "production" }
+      env: { ...process.env, APP_DATA_DIR: dataDir, NODE_ENV: "production" },
     });
     page = await electronApp.firstWindow();
     await page.waitForLoadState("domcontentloaded");
@@ -48,7 +48,7 @@ test.describe("US1 - shell launch", () => {
         if (proc.exitCode !== null || proc.killed) return resolve(null);
         proc.once("exit", resolve);
       }),
-      new Promise((resolve) => setTimeout(resolve, 5000))
+      new Promise((resolve) => setTimeout(resolve, 5000)),
     ]);
     expect(proc.exitCode !== null || proc.killed).toBe(true);
   }, 60000);

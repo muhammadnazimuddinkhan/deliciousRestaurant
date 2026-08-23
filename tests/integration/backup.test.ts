@@ -1,12 +1,15 @@
 import fs from "node:fs";
-import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makeDb } from "../helpers/db";
 import { createBackup, listBackups } from "../../server/services/backup.service";
 
 let db: Awaited<ReturnType<typeof makeDb>>;
-beforeEach(async () => { db = await makeDb(); });
-afterEach(async () => { await db.cleanup(); });
+beforeEach(async () => {
+  db = await makeDb();
+});
+afterEach(async () => {
+  await db.cleanup();
+});
 
 describe("P9 backup", () => {
   it("creates a non-empty snapshot and lists it", async () => {

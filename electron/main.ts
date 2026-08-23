@@ -20,7 +20,7 @@ export function evaluateSingleInstance(hasLock: boolean): "primary" | "secondary
 }
 
 async function bootstrap(): Promise<void> {
-  const dataDir = resolveDataDir();
+  const dataDir = resolveDataDir(app.getPath("userData"));
   await logger.info("Startup sequence started", { dataDir });
   prisma = new PrismaClient({ datasources: { db: { url: databaseFileUrl(dataDir) } } });
   await prisma.$connect();
@@ -43,7 +43,7 @@ function registerIpc(): void {
     ) => {
       try {
         const result = await dispatch(
-          { prisma: prisma!, dataDir: resolveDataDir() },
+          { prisma: prisma!, dataDir: resolveDataDir(app.getPath("userData")) },
           envelope.name,
           envelope.payload ?? {},
           envelope.token,
