@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import StatusArea from "./components/StatusArea";
-import Login from "./components/Login";
+import Login, { useHealth } from "./components/Login";
 import PosView from "./components/PosView";
 import KitchenView from "./components/KitchenView";
 import MenuAdmin from "./components/MenuAdmin";
@@ -8,6 +8,23 @@ import InventoryView from "./components/InventoryView";
 import UsersAdmin from "./components/UsersAdmin";
 import ReportsView from "./components/ReportsView";
 import DrawerView from "./components/DrawerView";
+import DashboardView from "./components/DashboardView";
+import { ToastProvider } from "./components/ui/Toast";
+import Badge from "./components/ui/Badge";
+import Button from "./components/ui/Button";
+import {
+  BookIcon,
+  BoxesIcon,
+  CartIcon,
+  ChartIcon,
+  DashboardIcon,
+  DrawerIcon,
+  FlameIcon,
+  GearIcon,
+  LogoutIcon,
+  UsersIcon,
+  UtensilsIcon,
+} from "./components/ui/icons";
 import { rpc, setToken } from "./rpc";
 
 interface Me {
@@ -16,21 +33,50 @@ interface Me {
   role: string;
 }
 
-const TABS: { id: string; label: string; roles: string[] }[] = [
-  { id: "pos", label: "POS", roles: ["ADMIN", "MANAGER", "CASHIER"] },
-  { id: "kitchen", label: "Kitchen", roles: ["ADMIN", "MANAGER", "KITCHEN"] },
-  { id: "menu", label: "Menu", roles: ["ADMIN", "MANAGER"] },
-  { id: "inventory", label: "Inventory", roles: ["ADMIN", "MANAGER", "INVENTORY"] },
-  { id: "drawer", label: "Cash Drawer", roles: ["ADMIN", "MANAGER", "CASHIER"] },
-  { id: "reports", label: "Reports", roles: ["ADMIN", "MANAGER"] },
-  { id: "users", label: "Users", roles: ["ADMIN"] },
+interface NavEntry {
+  id: string;
+  label: string;
+  roles: string[];
+  icon: React.ReactNode;
+}
+
+const NAV: NavEntry[] = [
+  { id: "dashboard", label: "Dashboard", roles: ["ADMIN", "MANAGER"], icon: <DashboardIcon /> },
+  { id: "pos", label: "POS", roles: ["ADMIN", "MANAGER", "CASHIER"], icon: <CartIcon /> },
+  { id: "kitchen", label: "Kitchen", roles: ["ADMIN", "MANAGER", "KITCHEN"], icon: <FlameIcon /> },
+  { id: "menu", label: "Menu", roles: ["ADMIN", "MANAGER"], icon: <BookIcon /> },
+  {
+    id: "inventory",
+    label: "Inventory",
+    roles: ["ADMIN", "MANAGER", "INVENTORY"],
+    icon: <BoxesIcon />,
+  },
+  {
+    id: "drawer",
+    label: "Cash Drawer",
+    roles: ["ADMIN", "MANAGER", "CASHIER"],
+    icon: <DrawerIcon />,
+  },
+  { id: "reports", label: "Reports", roles: ["ADMIN", "MANAGER"], icon: <ChartIcon /> },
+  { id: "users", label: "Users", roles: ["ADMIN"], icon: <UsersIcon /> },
+  { id: "system", label: "System", roles: ["ADMIN", "MANAGER"], icon: <GearIcon /> },
 ];
+
+const DEFAULT_TAB: Record<string, string> = {
+  ADMIN: "dashboard",
+  MANAGER: "dashboard",
+  CASHIER: "pos",
+  KITCHEN: "kitchen",
+  INVENTORY: "inventory",
+};
 
 export default function App() {
   const [booted, setBooted] = useState(false);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
   const [tab, setTab] = useState("pos");
+  const [restaurantName, setRestaurantName] = useState("Delicious Restaurant");
+  const { health } = useHealth();
 
   useEffect(() => {
     void (async () => {
@@ -41,16 +87,30 @@ export default function App() {
     })().catch(() => setBooted(true));
   }, []);
 
-  const onAuthed = useCallback(
-    (token: string, user: Me) => {
-      setToken(token);
-      setMe(user);
-      setNeedsSetup(false);
-      const allowed = TABS.filter((t) => t.roles.includes(user.role));
-      if (allowed.length > 0 && !allowed.some((t) => t.id === tab)) setTab(allowed[0].id);
-    },
-    [tab],
-  );
+  useEffect(() => {
+    if (!me) return;
+    void rpc<{ name: string }>("settings.getProfile")
+      .then((p) => setRestaurantName(p.name || "Delicious Restaurant"))
+      .catch(() => undefined);
+  }, [me]);
+
+  useEffect(() => {
+    if (!me) return;
+    const onNav = (e: Event) => {
+      const target = (e as CustomEvent<string>).detail;
+      const entry = NAV.find((n) => n.id === target);
+      if (entry && entry.roles.includes(me.role)) setTab(target);
+    };
+    document.addEventListener("nav", onNav as EventListener);
+    return () => document.removeEventListener("nav", onNav as EventListener);
+  }, [me]);
+
+  const onAuthed = useCallback((token: string, user: Me) => {
+    setToken(token);
+    setMe(user);
+    setNeedsSetup(false);
+    setTab(DEFAULT_TAB[user.role] ?? "pos");
+  }, []);
 
   const logout = useCallback(async () => {
     await rpc("auth.logout").catch(() => undefined);
@@ -58,48 +118,113 @@ export default function App() {
     setMe(null);
   }, []);
 
-  if (!booted) return <div className="loading">Starting…</div>;
+  if (!booted) return <div className="loading-block">Starting Delicious Restaurant…</div>;
 
-  if (!me) return <Login needsSetup={needsSetup} onAuthed={onAuthed} />;
+  if (!me)
+    return (
+      <ToastProvider>
+        <Login needsSetup={needsSetup} onAuthed={onAuthed} />
+      </ToastProvider>
+    );
 
-  const visibleTabs = TABS.filter((t) => t.roles.includes(me.role));
+  const visible = NAV.filter((n) => n.roles.includes(me.role));
+  const known = visible.some((n) => n.id === tab);
+
+  const content = () => {
+    switch (tab) {
+      case "dashboard":
+        return <DashboardView user={me} />;
+      case "pos":
+        return <PosView role={me.role} user={me} />;
+      case "kitchen":
+        return <KitchenView />;
+      case "menu":
+        return <MenuAdmin />;
+      case "inventory":
+        return <InventoryView />;
+      case "drawer":
+        return <DrawerView role={me.role} />;
+      case "reports":
+        return <ReportsView />;
+      case "users":
+        return <UsersAdmin />;
+      case "system":
+        return <StatusArea />;
+      default:
+        return null;
+    }
+  };
 
   return (
-    <div className="shell">
-      <header className="shell-header">
-        <h1>Delicious Restaurant</h1>
-        <span className="whoami">
-          {me.username} · {me.role}
-          <button className="link" onClick={() => void logout()}>
-            Sign out
-          </button>
-        </span>
-      </header>
-      <nav className="shell-nav">
-        {visibleTabs.map((t) => (
-          <button key={t.id} className={t.id === tab ? "active" : ""} onClick={() => setTab(t.id)}>
-            {t.label}
-          </button>
-        ))}
-        <button onClick={() => setTab("system")}>System</button>
-      </nav>
-      <main className="shell-main">
-        {tab === "system" ? <StatusArea /> : null}
-        {tab === "pos" && visibleTabs.some((t) => t.id === "pos") ? (
-          <PosView role={me.role} />
-        ) : null}
-        {tab === "kitchen" && visibleTabs.some((t) => t.id === "kitchen") ? <KitchenView /> : null}
-        {tab === "menu" && visibleTabs.some((t) => t.id === "menu") ? <MenuAdmin /> : null}
-        {tab === "inventory" && visibleTabs.some((t) => t.id === "inventory") ? (
-          <InventoryView />
-        ) : null}
-        {tab === "drawer" && visibleTabs.some((t) => t.id === "drawer") ? (
-          <DrawerView role={me.role} />
-        ) : null}
-        {tab === "reports" && visibleTabs.some((t) => t.id === "reports") ? <ReportsView /> : null}
-        {tab === "users" && visibleTabs.some((t) => t.id === "users") ? <UsersAdmin /> : null}
-        {!["system", ...visibleTabs.map((t) => t.id)].includes(tab) ? <StatusArea /> : null}
-      </main>
-    </div>
+    <ToastProvider>
+      <div className="app-shell shell">
+        <aside className="app-sidebar">
+          <div className="app-brand">
+            <UtensilsIcon size={26} />
+            <span>
+              {restaurantName}
+              <small>Restaurant POS</small>
+            </span>
+          </div>
+
+          <nav className="shell-nav" aria-label="Main navigation">
+            {visible.map((n) => (
+              <button
+                key={n.id}
+                type="button"
+                className={`app-nav-item${tab === n.id ? " active" : ""}`}
+                aria-current={tab === n.id ? "page" : undefined}
+                onClick={() => setTab(n.id)}
+              >
+                {n.icon}
+                {n.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="app-nav-spacer" />
+          <div className="app-sidebar-foot">v0.1.0 · offline-ready</div>
+        </aside>
+
+        <header className="app-topbar">
+          <div className="context">
+            <h2>{visible.find((n) => n.id === tab)?.label ?? "Overview"}</h2>
+            <span>{restaurantName}</span>
+          </div>
+          <div className="who">
+            <span
+              className="status-pill"
+              title={
+                health?.status === "ok" ? `Operational (${health.latencyMs} ms)` : "Checking status"
+              }
+            >
+              <span
+                className={`status-dot${health?.status === "ok" ? " ok" : health?.status === "error" ? " fail" : ""}`}
+              />
+              {health?.status === "ok"
+                ? "Operational"
+                : health?.status === "error"
+                  ? "Offline"
+                  : "…"}
+            </span>
+            <span className="user-chip">
+              <span className="avatar">{me.username.slice(0, 1).toUpperCase()}</span>
+              {me.username}
+              <Badge tone="brand">{me.role}</Badge>
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void logout()}
+              aria-label="Sign out of the application"
+            >
+              <LogoutIcon size={15} /> Sign out
+            </Button>
+          </div>
+        </header>
+
+        <main className="app-content">{known ? content() : <StatusArea />}</main>
+      </div>
+    </ToastProvider>
   );
 }

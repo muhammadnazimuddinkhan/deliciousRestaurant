@@ -53,3 +53,16 @@ PS 5.1 `-Encoding UTF8` emits BOMs that break strict parsers. Normalize:
 ```powershell
 $t=[IO.File]::ReadAllText("<file>");[IO.File]::WriteAllText("<file>",$t.TrimStart([char]0xFEFF),(New-Object System.Text.UTF8Encoding($false)))
 ```
+
+## Receipt printing (003-pos-ui-redesign)
+
+- Default behavior opens the system print dialog per receipt copy. "Print Both
+  Copies" submits the CASHIER COPY job first, then the CUSTOMER COPY, waiting
+  for each job before starting the next.
+- If a printer is offline or a job fails, an error appears on the receipt
+  preview and the sale is unaffected (it is already recorded). Retry or use
+  Close/Skip.
+- To print silently to the default printer, pass `silent: true` in the
+  `receipt:print` IPC payload (a settings toggle can be added later).
+- Print jobs render self-contained 72 mm-wide HTML documents; if margins look
+  wrong, set printer driver margins to "None/minimal".

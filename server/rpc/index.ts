@@ -9,6 +9,7 @@ import * as rep from "../services/report.service";
 import * as users from "../services/user.service";
 import * as auditSvc from "../services/audit.service";
 import * as backupSvc from "../services/backup.service";
+import * as settingsSvc from "../services/settings.service";
 
 export interface RpcActor {
   userId: number;
@@ -242,6 +243,22 @@ export const registry: Record<string, Def> = {
     roles: MGR_ADMIN,
     description: "Cancelled/refund stats",
     handler: (c, p) => rep.cancellationsAndRefunds(c.prisma, p ?? {}),
+  },
+  "report.recentOrders": {
+    roles: MGR_ADMIN,
+    description: "Newest orders (read-only listing for dashboard)",
+    handler: (c, p) => rep.recentOrders(c.prisma, Number(p?.limit) || 10),
+  },
+
+  "settings.getProfile": {
+    roles: ALL,
+    description: "Restaurant profile for receipts and branding",
+    handler: (c) => settingsSvc.getRestaurantProfile(c.prisma),
+  },
+  "settings.updateRestaurantProfile": {
+    roles: MGR_ADMIN,
+    description: "Update restaurant identity shown on receipts",
+    handler: (c, p) => settingsSvc.updateRestaurantProfile(c.prisma, p),
   },
 
   "user.create": {

@@ -1,0 +1,29 @@
+# delicious Development Guidelines
+
+Auto-generated from all feature plans. Last updated: 2026-08-24
+
+## Active Technologies
+
+- TypeScript 5.6 strict mode; Node.js 20 LTS; Electron 31.7 + React 18.3, Vite 5.4, Prisma 5.20, Express 4.21 (health route only), Vitest 2.1, Playwright 1.47 — **no new dependencies added** (003-pos-ui-redesign)
+
+## Project Structure
+
+```text
+src/
+tests/
+```
+
+## Commands
+
+npm test && npm run lint
+
+## Code Style
+
+TypeScript 5.6 strict mode; Node.js 20 LTS; Electron 31.7: Follow standard conventions
+
+## Recent Changes
+
+- 003-pos-ui-redesign: Added TypeScript 5.6 strict mode; Node.js 20 LTS; Electron 31.7 + React 18.3, Vite 5.4, Prisma 5.20, Express 4.21 (health route only), Vitest 2.1, Playwright 1.47 — **no new dependencies added**
+
+<!-- MANUAL ADDITIONS START -->
+<!-- MANUAL ADDITIONS END -->

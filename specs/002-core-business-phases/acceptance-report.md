@@ -13,10 +13,12 @@ Verified by user on a clean Windows Sandbox instance using `Delicious Restaurant
 - Application reaches the usable interface
 
 Remediations accepted into this result:
+
 1. Packaging: `asar:false` + `afterPack` hook shipping generated `.prisma/client` incl. native query engine (`scripts/after-pack-prisma.js`)
 2. Production wiring: `resolveDataDir(app.getPath("userData"))` in both `electron/main.ts` call sites; `productName` added so userData is `%APPDATA%\Delicious Restaurant`
 
 Out-of-scope note: current UI is visually basic; UI/UX improvement is deferred to a separate future scope and explicitly excluded from this acceptance result.
+
 ## Current Acceptance Status (2026-08-23)
 
 - Automated verification: PASS

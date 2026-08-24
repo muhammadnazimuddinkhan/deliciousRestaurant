@@ -106,3 +106,18 @@ export async function cancellationsAndRefunds(
     refundTotalCents: refunded.reduce((s, o) => s + o.totalCents, 0),
   };
 }
+
+export async function recentOrders(prisma: PrismaClient, limit = 10) {
+  const take = Math.min(50, Math.max(1, Math.floor(limit)));
+  return prisma.order.findMany({
+    orderBy: { createdAt: "desc" },
+    take,
+    select: {
+      id: true,
+      status: true,
+      totalCents: true,
+      paidAt: true,
+      createdAt: true,
+    },
+  });
+}

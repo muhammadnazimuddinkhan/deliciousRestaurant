@@ -7,6 +7,7 @@ import { loadConfig, type AppConfig } from "../server/services/config.service";
 import { databaseFileUrl, resolveDataDir } from "../server/lib/data-dir";
 import { logger } from "../server/lib/logger";
 import { dispatch, RpcError } from "../server/rpc";
+import { printReceipts, validatePrintInput } from "./print";
 
 const VITE_DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL;
 
@@ -14,13 +15,18 @@ let mainWindow: BrowserWindow | null = null;
 let prisma: PrismaClient | null = null;
 let server: RunningServer | null = null;
 let config: AppConfig = { windowWidth: 1200, windowHeight: 800, logLevel: "INFO" };
+let dataDir: string;
 
 export function evaluateSingleInstance(hasLock: boolean): "primary" | "secondary" {
   return hasLock ? "primary" : "secondary";
 }
 
+export function currentDataDir(): string {
+  return resolveDataDir(process.env.APP_DATA_DIR ?? app.getPath("userData"));
+}
+
 async function bootstrap(): Promise<void> {
-  const dataDir = resolveDataDir(app.getPath("userData"));
+  dataDir = currentDataDir();
   await logger.info("Startup sequence started", { dataDir });
   prisma = new PrismaClient({ datasources: { db: { url: databaseFileUrl(dataDir) } } });
   await prisma.$connect();
@@ -43,7 +49,7 @@ function registerIpc(): void {
     ) => {
       try {
         const result = await dispatch(
-          { prisma: prisma!, dataDir: resolveDataDir(app.getPath("userData")) },
+          { prisma: prisma!, dataDir },
           envelope.name,
           envelope.payload ?? {},
           envelope.token,
@@ -78,6 +84,18 @@ function registerIpc(): void {
         latencyMs: -1,
         userMessage: "Internal services are unreachable. Please restart the application.",
       };
+    }
+  });
+
+  ipcMain.handle("receipt:print", async (_event, input: unknown) => {
+    try {
+      const copies = validatePrintInput(input);
+      const results = await printReceipts(copies);
+      return { results };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Printing failed.";
+      await logger.error("receipt:print failed", { detail: message });
+      throw err;
     }
   });
 }
