@@ -2,6 +2,22 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { rpc } from "../rpc";
 import { formatPkr, formatPkrSigned, parseRupeesToCents } from "../lib/currency";
 import { RESTAURANT_PROFILE_DEFAULTS } from "../lib/receipt";
+import { canEdit } from "../lib/orderStatus";
+import {
+  allowNextNavigation,
+  consumePendingEditOrder,
+  POS_EDIT_REQUEST_EVENT,
+  registerNavGuard,
+  requestNavigation,
+  setPendingEditOrder,
+} from "../lib/posEditRequest";
+import {
+  buildSnapshot,
+  diffForRestore,
+  isDirty,
+  type RestoreOp,
+  type SessionSnapshot,
+} from "../lib/posEditSession";
 import Badge from "./ui/Badge";
 import Button from "./ui/Button";
 import ConfirmDialog from "./ui/ConfirmDialog";
@@ -34,15 +50,23 @@ interface Line {
   quantity: number;
   lineTotalCents: number;
 }
+interface PaymentLite {
+  id: number;
+  status: string;
+}
 interface Order {
   id: number;
   status: string;
+  customerName?: string | null;
+  tableLabel?: string | null;
+  updatedAt?: string;
   subtotalCents: number;
   discountCents: number;
   taxRateBps: number;
   taxCents: number;
   totalCents: number;
   orderItems: Line[];
+  payments?: PaymentLite[];
 }
 
 interface Group {
@@ -96,6 +120,72 @@ export default function PosView({ role, user }: { role: string; user: { username
   const [profile, setProfile] = useState(RESTAURANT_PROFILE_DEFAULTS);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [picked, setPicked] = useState<OrderSummary | null>(null);
+  const [editSnapshot, setEditSnapshot] = useState<SessionSnapshot | null>(null);
+  const [staleSession, setStaleSession] = useState(false);
+  const [customerName, setCustomerName] = useState("");
+  const [tableLabel, setTableLabel] = useState("");
+  const [discardPending, setDiscardPending] = useState(false);
+  const [cancelOrderPending, setCancelOrderPending] = useState(false);
+  const [leaveTarget, setLeaveTarget] = useState<string | null>(null);
+
+  const isEditing = editSnapshot !== null;
+  const inputsDirty =
+    isEditing &&
+    order !== null &&
+    (customerName !== (order.customerName ?? "") || tableLabel !== (order.tableLabel ?? ""));
+  const sessionDirty =
+    isEditing && ((order !== null && isDirty(order, editSnapshot)) || inputsDirty);
+
+  const loadExistingOrder = useCallback(async (orderId: number) => {
+    setError(null);
+    setStaleSession(false);
+    try {
+      const fetched = await rpc<Order>("order.get", { orderId });
+      if (!canEdit(fetched)) {
+        setNotice(`Order #${orderId} can no longer be edited.`);
+        return;
+      }
+      setEditSnapshot(
+        buildSnapshot({
+          orderItems: fetched.orderItems,
+          customerName: fetched.customerName ?? null,
+          tableLabel: fetched.tableLabel ?? null,
+        }),
+      );
+      setCustomerName(fetched.customerName ?? "");
+      setTableLabel(fetched.tableLabel ?? "");
+      setDiscount("");
+      setOrder(fetched);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load the order.");
+    }
+  }, []);
+
+  useEffect(() => {
+    const pending = consumePendingEditOrder();
+    if (pending !== null) void loadExistingOrder(pending);
+  }, [loadExistingOrder]);
+
+  useEffect(() => {
+    const onRequest = () => {
+      const id = consumePendingEditOrder();
+      if (id !== null) void loadExistingOrder(id);
+    };
+    window.addEventListener(POS_EDIT_REQUEST_EVENT, onRequest);
+    return () => window.removeEventListener(POS_EDIT_REQUEST_EVENT, onRequest);
+  }, [loadExistingOrder]);
+
+  // FR-010: leaving the sale screen with unsaved edits requires confirmation.
+  useEffect(() => {
+    registerNavGuard((target) => {
+      if (target !== "pos" && sessionDirty) {
+        setLeaveTarget(target);
+        return false;
+      }
+      return true;
+    });
+    return () => registerNavGuard(null);
+  }, [sessionDirty]);
 
   const loadMenu = useCallback(async () => {
     setMenuLoading(true);
@@ -118,7 +208,9 @@ export default function PosView({ role, user }: { role: string; user: { username
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Action failed.");
+      const message = e instanceof Error ? e.message : "Action failed.";
+      setError(message);
+      if (/modified elsewhere/i.test(message) && isEditing) setStaleSession(true);
     }
   };
 
@@ -136,7 +228,14 @@ export default function PosView({ role, user }: { role: string; user: { username
       setBusyLine(true);
       try {
         const o = await ensureOrder();
-        setOrder(await rpc<Order>("order.addItem", { orderId: o.id, menuItemId, quantity: 1 }));
+        setOrder(
+          await rpc<Order>("order.addItem", {
+            orderId: o.id,
+            menuItemId,
+            quantity: 1,
+            ...(o.updatedAt !== undefined ? { expectedUpdatedAt: o.updatedAt } : {}),
+          }),
+        );
       } finally {
         setBusyLine(false);
       }
@@ -147,7 +246,13 @@ export default function PosView({ role, user }: { role: string; user: { username
       if (!order) return;
       setBusyLine(true);
       try {
-        setOrder(await rpc<Order>("order.removeItem", { orderId: order.id, orderItemId: lineId }));
+        setOrder(
+          await rpc<Order>("order.removeItem", {
+            orderId: order.id,
+            orderItemId: lineId,
+            ...(order.updatedAt !== undefined ? { expectedUpdatedAt: order.updatedAt } : {}),
+          }),
+        );
       } finally {
         setBusyLine(false);
       }
@@ -160,11 +265,19 @@ export default function PosView({ role, user }: { role: string; user: { username
     try {
       let latest: Order | null = null;
       for (const id of lineIds) {
-        latest = await rpc<Order>("order.removeItem", { orderId: order.id, orderItemId: id });
+        latest = await rpc<Order>("order.removeItem", {
+          orderId: order.id,
+          orderItemId: id,
+          ...((latest ?? order).updatedAt !== undefined
+            ? { expectedUpdatedAt: (latest ?? order).updatedAt }
+            : {}),
+        });
       }
       if (latest) setOrder(latest);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Action failed.");
+      const message = e instanceof Error ? e.message : "Action failed.";
+      setError(message);
+      if (/modified elsewhere/i.test(message) && isEditing) setStaleSession(true);
     } finally {
       setBusyLine(false);
     }
@@ -178,9 +291,24 @@ export default function PosView({ role, user }: { role: string; user: { username
           orderId: order!.id,
           discountCents: cents,
           discountReason: "Manager approval",
+          ...(order!.updatedAt !== undefined ? { expectedUpdatedAt: order!.updatedAt } : {}),
         }),
       );
       setDiscount("");
+    });
+
+  const saveCustomerInfo = () =>
+    guard(async () => {
+      if (!order) return;
+      setOrder(
+        await rpc<Order>("order.setCustomerInfo", {
+          orderId: order.id,
+          customerName,
+          tableLabel,
+          ...(order.updatedAt !== undefined ? { expectedUpdatedAt: order.updatedAt } : {}),
+        }),
+      );
+      setNotice("Order details saved.");
     });
 
   const clearCart = () =>
@@ -188,7 +316,11 @@ export default function PosView({ role, user }: { role: string; user: { username
       if (!order) return;
       let latest: Order = order;
       for (const li of order.orderItems) {
-        latest = await rpc<Order>("order.removeItem", { orderId: order.id, orderItemId: li.id });
+        latest = await rpc<Order>("order.removeItem", {
+          orderId: order.id,
+          orderItemId: li.id,
+          ...(latest.updatedAt !== undefined ? { expectedUpdatedAt: latest.updatedAt } : {}),
+        });
       }
       setOrder(latest);
       setNotice("Order cleared.");
@@ -197,6 +329,110 @@ export default function PosView({ role, user }: { role: string; user: { username
   const discardOrder = () => {
     setOrder(null);
     setDiscount("");
+    setEditSnapshot(null);
+    setStaleSession(false);
+  };
+
+  // Ends an edit session: every change was already persisted to the same
+  // order by the granular update operations, so "save" just closes it.
+  const finishEditing = () => {
+    const id = order?.id;
+    discardOrder();
+    if (id !== undefined) setNotice(`Order #${id} saved.`);
+  };
+
+  const executeRestoreOps = async (ops: RestoreOp[]): Promise<Order | null> => {
+    let latest: Order | null = order;
+    for (const op of ops) {
+      if (!latest) break;
+      const base = {
+        orderId: latest.id,
+        ...(latest.updatedAt !== undefined ? { expectedUpdatedAt: latest.updatedAt } : {}),
+      };
+      if (op.kind === "setQuantity") {
+        latest = await rpc<Order>("order.setQuantity", {
+          ...base,
+          orderItemId: op.orderItemId,
+          quantity: op.quantity,
+        });
+      } else if (op.kind === "removeItem") {
+        latest = await rpc<Order>("order.removeItem", { ...base, orderItemId: op.orderItemId });
+      } else if (op.kind === "addItem") {
+        latest = await rpc<Order>("order.addItem", {
+          ...base,
+          menuItemId: op.menuItemId,
+          quantity: op.quantity,
+        });
+      } else {
+        latest = await rpc<Order>("order.setCustomerInfo", {
+          ...base,
+          customerName: op.customerName ?? "",
+          tableLabel: op.tableLabel ?? "",
+        });
+      }
+    }
+    return latest;
+  };
+
+  // FR-009: replay inverse operations through the existing update RPCs so the
+  // stored order matches its state when the session opened, then reset POS.
+  const discardChanges = () => {
+    setDiscardPending(false);
+    guard(async () => {
+      if (!order || !editSnapshot) return;
+      const targetId = order.id;
+      setBusyLine(true);
+      try {
+        const ops = diffForRestore(
+          {
+            orderItems: order.orderItems,
+            customerName: order.customerName ?? null,
+            tableLabel: order.tableLabel ?? null,
+          },
+          editSnapshot,
+        );
+        await executeRestoreOps(ops);
+        discardOrder();
+        setNotice(`Changes discarded. Order #${targetId} is back to how it was.`);
+      } finally {
+        setBusyLine(false);
+      }
+    });
+  };
+
+  // Confirmed abandonment of unsaved edits (nav-away or picker switch).
+  // Write-through persistence means "unsaved" edits already reached the
+  // store, so abandonment restores the snapshot exactly like Discard.
+  const abandonAndContinue = () => {
+    const target = leaveTarget;
+    setLeaveTarget(null);
+    guard(async () => {
+      if (!order || !editSnapshot) return;
+      const targetId = order.id;
+      setBusyLine(true);
+      try {
+        const ops = diffForRestore(
+          {
+            orderItems: order.orderItems,
+            customerName: order.customerName ?? null,
+            tableLabel: order.tableLabel ?? null,
+          },
+          editSnapshot,
+        );
+        await executeRestoreOps(ops);
+        discardOrder();
+        if (target !== null && target.startsWith("pick:")) {
+          const pickId = Number(target.slice(5));
+          if (!Number.isNaN(pickId)) setPendingEditOrder(pickId); // event listener loads it
+        } else if (target !== null) {
+          allowNextNavigation();
+          requestNavigation(target);
+        }
+        setNotice(`Changes discarded. Order #${targetId} is back to how it was.`);
+      } finally {
+        setBusyLine(false);
+      }
+    });
   };
 
   const confirm = () =>
@@ -323,6 +559,11 @@ export default function PosView({ role, user }: { role: string; user: { username
           />
           <aside className="cart-pane" data-testid="cart-pane">
             <div className="cart-head">
+              {isEditing ? (
+                <Badge tone="warn" testId="editing-banner">
+                  Editing order #{order.id}
+                </Badge>
+              ) : null}
               <h3>
                 Order #{order.id}{" "}
                 <Badge tone={order.status === "DRAFT" ? "info" : "brand"}>{order.status}</Badge>
@@ -407,6 +648,58 @@ export default function PosView({ role, user }: { role: string; user: { username
                 </span>
               </div>
             </div>
+            {staleSession ? (
+              <div
+                role="alert"
+                className="form-alert error"
+                style={{ margin: "var(--s-3) var(--s-4) 0" }}
+              >
+                This order was changed elsewhere.{" "}
+                <Button
+                  size="sm"
+                  variant="link"
+                  data-testid="reload-order"
+                  onClick={() => void loadExistingOrder(order.id)}
+                >
+                  Reload
+                </Button>{" "}
+                <Button size="sm" variant="link" onClick={discardOrder}>
+                  Exit session
+                </Button>
+              </div>
+            ) : null}
+            {isEditing ? (
+              <div className="toolbar" style={{ padding: "var(--s-3) var(--s-4) 0" }}>
+                <input
+                  className="input grow"
+                  data-testid="customer-name-input"
+                  placeholder="Customer name (optional)"
+                  value={customerName}
+                  maxLength={60}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  aria-label="Customer name"
+                />
+                <input
+                  className="input"
+                  style={{ maxWidth: "10rem" }}
+                  data-testid="table-label-input"
+                  placeholder="Table (optional)"
+                  value={tableLabel}
+                  maxLength={60}
+                  onChange={(e) => setTableLabel(e.target.value)}
+                  aria-label="Table label"
+                />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  data-testid="save-details"
+                  disabled={busyLine}
+                  onClick={() => void saveCustomerInfo()}
+                >
+                  Save details
+                </Button>
+              </div>
+            ) : null}
             {canDiscount ? (
               <div className="toolbar" style={{ padding: "var(--s-3) var(--s-4) 0" }}>
                 <input
@@ -425,6 +718,49 @@ export default function PosView({ role, user }: { role: string; user: { username
                   onClick={() => void applyDiscount()}
                 >
                   Apply
+                </Button>
+              </div>
+            ) : null}
+            {isEditing && order.status !== "DRAFT" ? (
+              <div className="cart-actions">
+                <Button
+                  variant="ghost"
+                  data-testid="discard-changes"
+                  disabled={busyLine}
+                  onClick={() => setDiscardPending(true)}
+                >
+                  Discard changes
+                </Button>
+                <Button
+                  variant="danger"
+                  data-testid="edit-cancel-order"
+                  disabled={busyLine}
+                  onClick={() => setCancelOrderPending(true)}
+                >
+                  Cancel order
+                </Button>
+                <Button variant="brand" data-testid="done-editing" onClick={finishEditing}>
+                  Done
+                </Button>
+              </div>
+            ) : null}
+            {isEditing && order.status === "CONFIRMED" ? (
+              <div className="cart-actions">
+                <Button
+                  variant="primary"
+                  data-testid="edit-pay-cash"
+                  disabled={order.totalCents <= 0 || busyLine}
+                  onClick={() => setCheckout({ method: "CASH" })}
+                >
+                  Pay Cash
+                </Button>
+                <Button
+                  variant="primary"
+                  data-testid="edit-pay-card"
+                  disabled={order.totalCents <= 0 || busyLine}
+                  onClick={() => setCheckout({ method: "CARD" })}
+                >
+                  Pay Card
                 </Button>
               </div>
             ) : null}
@@ -484,15 +820,18 @@ export default function PosView({ role, user }: { role: string; user: { username
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
         onSelect={(o) => {
-          setPicked(o);
           setPickerOpen(false);
+          if (canEdit(o)) {
+            // Editable orders load into this sale screen, never into a dialog;
+            // an active dirty session must be discarded explicitly first.
+            if (sessionDirty) setLeaveTarget(`pick:${o.id}`);
+            else setPendingEditOrder(o.id);
+          } else {
+            setPicked(o);
+          }
         }}
       />
-      <OrderDetailModal
-        order={picked}
-        onClose={() => setPicked(null)}
-        onUpdated={(fresh) => setPicked(fresh)}
-      />
+      <OrderDetailModal order={picked} onClose={() => setPicked(null)} />
 
       <ReceiptPreviewModal
         open={receiptOpen}
@@ -516,6 +855,50 @@ export default function PosView({ role, user }: { role: string; user: { username
           void clearCart();
         }}
         onCancel={() => setClearPending(false)}
+      />
+
+      <ConfirmDialog
+        open={discardPending}
+        title="Discard changes"
+        message={order ? `Restore order #${order.id} to how it was when you opened it?` : ""}
+        confirmLabel="Discard changes"
+        danger
+        onConfirm={() => discardChanges()}
+        onCancel={() => setDiscardPending(false)}
+      />
+
+      <ConfirmDialog
+        open={cancelOrderPending}
+        title="Cancel this order?"
+        message={
+          order
+            ? `Cancel order #${order.id}? The record stays in today's history with status CANCELLED.`
+            : ""
+        }
+        confirmLabel="Cancel order"
+        cancelLabel="Keep editing"
+        danger
+        onConfirm={() => {
+          setCancelOrderPending(false);
+          guard(async () => {
+            if (!order) return;
+            const id = order.id;
+            await rpc("order.cancel", { orderId: id });
+            discardOrder();
+            setNotice(`Order #${id} cancelled and kept in history.`);
+          });
+        }}
+        onCancel={() => setCancelOrderPending(false)}
+      />
+
+      <ConfirmDialog
+        open={leaveTarget !== null}
+        title="Unsaved changes"
+        message="You have unsaved changes to this order. Discard them and continue?"
+        confirmLabel="Discard & continue"
+        danger
+        onConfirm={() => abandonAndContinue()}
+        onCancel={() => setLeaveTarget(null)}
       />
 
       {error ? (

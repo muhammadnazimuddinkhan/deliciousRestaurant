@@ -26,6 +26,7 @@ import {
   UtensilsIcon,
 } from "./components/ui/icons";
 import { rpc, setToken } from "./rpc";
+import { clearPendingEditOrder, requestNavigation } from "./lib/posEditRequest";
 
 interface Me {
   userId: number;
@@ -121,6 +122,7 @@ export default function App() {
     await rpc("auth.logout").catch(() => undefined);
     setToken(null);
     setMe(null);
+    clearPendingEditOrder();
   }, []);
 
   if (!booted) return <div className="loading-block">Starting Delicious Restaurant…</div>;
@@ -179,7 +181,7 @@ export default function App() {
                 type="button"
                 className={`app-nav-item${tab === n.id ? " active" : ""}`}
                 aria-current={tab === n.id ? "page" : undefined}
-                onClick={() => setTab(n.id)}
+                onClick={() => requestNavigation(n.id)}
               >
                 {n.icon}
                 {n.label}

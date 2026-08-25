@@ -9,6 +9,7 @@ import {
   nextStepOf,
   summarize,
 } from "../lib/orderStatus";
+import { requestNavigation, setPendingEditOrder } from "../lib/posEditRequest";
 import Badge from "./ui/Badge";
 import Button from "./ui/Button";
 import ConfirmDialog from "./ui/ConfirmDialog";
@@ -105,6 +106,18 @@ export default function OrdersView({ user }: { user: { role: string; username: s
       .catch((e) => toast(e instanceof Error ? e.message : "Unable to load order.", "error"));
   };
 
+  const canRouteToPos = ["ADMIN", "MANAGER", "CASHIER"].includes(user.role);
+
+  const openInPos = (orderId: number) => {
+    setPendingEditOrder(orderId);
+    requestNavigation("pos");
+  };
+
+  const openOrder = (o: OrderSummary) => {
+    if (canRouteToPos && canEdit(o)) openInPos(o.id);
+    else openDetails(o.id);
+  };
+
   const canAdvance = ["ADMIN", "MANAGER", "KITCHEN"].includes(user.role);
 
   const load = useCallback(async (withSpinner = false) => {
@@ -128,7 +141,18 @@ export default function OrdersView({ user }: { user: { role: string; username: s
     const timer = window.setInterval(() => {
       if (!document.hidden) void load(false);
     }, 2000);
-    return () => window.clearInterval(timer);
+    // Immediate refresh when the page/window becomes visible again so edits
+    // saved in POS show up without waiting for the next tick.
+    const onVisible = () => {
+      if (!document.hidden) void load(false);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
   }, [load]);
 
   const counts = useMemo(() => summarize(orders), [orders]);
@@ -250,11 +274,11 @@ export default function OrdersView({ user }: { user: { role: string; username: s
                 key={o.id}
                 className={`order-card ${bucketOf(o.status).toLowerCase()}`}
                 data-testid={`order-card-${o.id}`}
-                onClick={() => openDetails(o.id)}
+                onClick={() => openOrder(o)}
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") openDetails(o.id);
+                  if (e.key === "Enter") openOrder(o);
                 }}
               >
                 <header className="order-card-head">
@@ -283,6 +307,21 @@ export default function OrdersView({ user }: { user: { role: string; username: s
                 <footer className="order-card-foot">
                   <span className="amount">{formatPkr(o.totalCents)}</span>
                   <span className="row" style={{ gap: "var(--s-2)" }}>
+                    {canRouteToPos && canEdit(o) ? (
+                      <Button
+                        size="sm"
+                        variant="brand"
+                        disabled={advancing === o.id}
+                        data-testid={`order-edit-${o.id}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openInPos(o.id);
+                        }}
+                        aria-label={`Open order ${o.id} for editing`}
+                      >
+                        Open/Edit
+                      </Button>
+                    ) : null}
                     {canEdit(o) ? (
                       <Button
                         size="sm"
@@ -320,15 +359,7 @@ export default function OrdersView({ user }: { user: { role: string; username: s
         </div>
       )}
 
-      <OrderDetailModal
-        order={selected}
-        onClose={() => setSelected(null)}
-        onUpdated={(fresh) => {
-          setSelected(fresh);
-          void load(false);
-        }}
-        onCancelOrder={(o) => setCancelTarget(o)}
-      />
+      <OrderDetailModal order={selected} onClose={() => setSelected(null)} />
 
       <ConfirmDialog
         open={cancelTarget !== null}

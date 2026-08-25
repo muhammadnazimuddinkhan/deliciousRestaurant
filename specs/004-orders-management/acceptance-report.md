@@ -8,36 +8,36 @@
 
 ## Final (T041–T042, 2026-08-25)
 
-| Check                       | Result                                                                                     |
-| --------------------------- | ------------------------------------------------------------------------------------------ |
-| `npx vitest run`            | **104 / 104 passed** (24 files) — +35 new unit/integration tests over baseline              |
-| `npx playwright test`       | **22 / 22 passed** (1.7 m) — kitchen-board spec replaced by 11-spec orders-page suite      |
-| `npm run lint`              | eslint clean; prettier clean after formatting new/edited files                              |
-| `npm run build`             | tsc (electron config) + vite build — **success** (dist 221.53 kB js / 22.30 kB css)        |
-| Typecheck (`tsc --noEmit`)  | renderer + electron configs — clean                                                        |
+| Check                      | Result                                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------- |
+| `npx vitest run`           | **104 / 104 passed** (24 files) — +35 new unit/integration tests over baseline        |
+| `npx playwright test`      | **22 / 22 passed** (1.7 m) — kitchen-board spec replaced by 11-spec orders-page suite |
+| `npm run lint`             | eslint clean; prettier clean after formatting new/edited files                        |
+| `npm run build`            | tsc (electron config) + vite build — **success** (dist 221.53 kB js / 22.30 kB css)   |
+| Typecheck (`tsc --noEmit`) | renderer + electron configs — clean                                                   |
 
 ### Spec §13 verification mapping (automated evidence)
 
-| Requirement                                                     | Evidence                                                                       |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Kitchen absent from sidebar                                     | shell-launch nav arrays; US1 `navLabels() === ["Orders"]` for KITCHEN role     |
-| Kitchen absent from POS                                         | "Confirm order" copy; US1 asserts no "kitchen" text on Orders surface          |
-| Orders present in sidebar                                       | shell-launch ADMIN/MANAGER arrays include "Orders"                             |
-| Orders page shows today's orders                                | order-day-list integration tests; US1 queue e2e                               |
-| Pending / Preparing appear correctly                            | US1 summary + card assertions                                                  |
-| Completed remain in history                                     | US1 seeds PAID+COMPLETED; both listed                                          |
-| Cancelled remain in history                                     | US5 cancel e2e; cancelled card visible with original contents                 |
-| Search by order number (+ customer/table)                       | matchesSearch unit tests; US2 e2e (#id, partial name, table label, no-match)   |
-| Order details open correctly                                    | US3 detail-field assertions incl. discount reason/tax/payments                |
-| Orders opened from POS                                          | US4 picker journey through `pos-orders` button                                 |
-| Editable orders modifiable; totals recalculated                 | US4: qty stepper, add chip → Rs. 1,020 → 570 → 690; same id, no duplicates    |
-| Adding/removing items recalculates totals                       | setQuantity/setCustomerInfo/addItem/removeItem integration matrix             |
-| Stale/concurrent edits rejected                                 | expectedUpdatedAt rejection tests ("modified elsewhere")                      |
-| Cancelled preserved (never deleted)                             | cancel-preservation integration tests + audit row                             |
-| Completed cannot be accidentally modified                       | US6 UI read-only + terminal-state rejection matrix (all four ops × statuses)  |
-| Existing POS functionality still works                          | pos-order.e2e + pos-receipt.e2e suites pass unchanged                         |
-| Sales/receipt/report functionality still works                  | full vitest suite green (payment/drawer/report services untouched)            |
-| Automated tests pass; lint & build run                          | table above                                                                   |
+| Requirement                                     | Evidence                                                                     |
+| ----------------------------------------------- | ---------------------------------------------------------------------------- |
+| Kitchen absent from sidebar                     | shell-launch nav arrays; US1 `navLabels() === ["Orders"]` for KITCHEN role   |
+| Kitchen absent from POS                         | "Confirm order" copy; US1 asserts no "kitchen" text on Orders surface        |
+| Orders present in sidebar                       | shell-launch ADMIN/MANAGER arrays include "Orders"                           |
+| Orders page shows today's orders                | order-day-list integration tests; US1 queue e2e                              |
+| Pending / Preparing appear correctly            | US1 summary + card assertions                                                |
+| Completed remain in history                     | US1 seeds PAID+COMPLETED; both listed                                        |
+| Cancelled remain in history                     | US5 cancel e2e; cancelled card visible with original contents                |
+| Search by order number (+ customer/table)       | matchesSearch unit tests; US2 e2e (#id, partial name, table label, no-match) |
+| Order details open correctly                    | US3 detail-field assertions incl. discount reason/tax/payments               |
+| Orders opened from POS                          | US4 picker journey through `pos-orders` button                               |
+| Editable orders modifiable; totals recalculated | US4: qty stepper, add chip → Rs. 1,020 → 570 → 690; same id, no duplicates   |
+| Adding/removing items recalculates totals       | setQuantity/setCustomerInfo/addItem/removeItem integration matrix            |
+| Stale/concurrent edits rejected                 | expectedUpdatedAt rejection tests ("modified elsewhere")                     |
+| Cancelled preserved (never deleted)             | cancel-preservation integration tests + audit row                            |
+| Completed cannot be accidentally modified       | US6 UI read-only + terminal-state rejection matrix (all four ops × statuses) |
+| Existing POS functionality still works          | pos-order.e2e + pos-receipt.e2e suites pass unchanged                        |
+| Sales/receipt/report functionality still works  | full vitest suite green (payment/drawer/report services untouched)           |
+| Automated tests pass; lint & build run          | table above                                                                  |
 
 ### Manual QA notes (quickstart §Manual QA)
 

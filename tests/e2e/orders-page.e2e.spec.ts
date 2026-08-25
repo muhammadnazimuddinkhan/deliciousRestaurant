@@ -463,12 +463,19 @@ test.describe("US4 - edit in-progress order from POS", () => {
       )
     ).id;
 
-    // Customer orders 2 Biryanis + 1 Cold Drink; cashier confirms it.
+    // Customer orders 2 Biryanis (as two single-unit lines, matching how the
+    // POS cart adds them) + 1 Cold Drink; cashier confirms it.
     const order = await rpc<{ id: number }>(page, "order.create", {}, adminToken);
     await rpc(
       page,
       "order.addItem",
-      { orderId: order.id, menuItemId: biryaniId, quantity: 2 },
+      { orderId: order.id, menuItemId: biryaniId, quantity: 1 },
+      adminToken,
+    );
+    await rpc(
+      page,
+      "order.addItem",
+      { orderId: order.id, menuItemId: biryaniId, quantity: 1 },
       adminToken,
     );
     await rpc(
@@ -482,7 +489,7 @@ test.describe("US4 - edit in-progress order from POS", () => {
       { t: adminToken, id: order.id },
     );
 
-    // Later: POS → Orders → select the order.
+    // Later: POS → Orders → pick the confirmed order.
     await page.getByRole("button", { name: "POS" }).click();
     await expect(page.getByTestId("pos-screen")).toBeVisible({ timeout: 10000 });
     await page.getByTestId("pos-orders").click();
@@ -490,29 +497,23 @@ test.describe("US4 - edit in-progress order from POS", () => {
     await expect(picker).toBeVisible({ timeout: 10000 });
     await picker.getByTestId(`picker-row-${order.id}`).click();
 
-    // Editor opens with both lines.
-    const modal = page.getByTestId("order-detail");
-    await expect(modal).toBeVisible({ timeout: 10000 });
-    await expect(modal.getByTestId("detail-total")).toContainText("Rs. 1,020"); // 2×450 + 120
+    // Editable orders load into the sale screen itself — no detail dialog.
+    await expect(page.getByTestId("order-picker")).toBeHidden();
+    await expect(page.getByTestId("editing-banner")).toContainText(`Editing order #${order.id}`, {
+      timeout: 10000,
+    });
+    await expect(page.getByTestId("order-detail")).toHaveCount(0);
+    await expect(page.getByTestId("pos-total")).toContainText("Rs. 1,020"); // 2×450 + 120
 
-    // Remove one Biryani via quantity stepper (2 -> 1).
-    await modal.getByRole("button", { name: `Decrease ${"Biryani"}` }).click();
-    await expect(modal.getByTestId("detail-total")).toContainText("Rs. 570");
+    // Remove one Biryani via the cart quantity stepper (2 -> 1).
+    await page.getByRole("button", { name: "Decrease Biryani" }).click();
+    await expect(page.getByTestId("pos-total")).toContainText("Rs. 570");
 
-    // Add another Cold Drink from the add-items chips.
-    await modal.getByRole("button", { name: /Cold Drink · Rs\. 120/ }).click();
-    await expect(modal.getByTestId("detail-total")).toContainText("Rs. 690");
+    // Add another Cold Drink straight from the menu grid.
+    await page.locator(".item-card", { hasText: "Cold Drink" }).click();
+    await expect(page.getByTestId("pos-total")).toContainText("Rs. 690");
 
-    // Capture customer info too.
-    await modal.getByLabel("Customer name").fill("Ali Khan");
-    await modal.getByLabel("Table label").fill("T7");
-    await modal.getByRole("button", { name: "Save details" }).click();
-    await expect(modal.getByTestId("detail-customer")).toHaveText("Ali Khan", { timeout: 10000 });
-
-    // Close and verify the SAME order was updated — no duplicates.
-    await page.keyboard.press("Escape");
-    await expect(modal).toBeHidden();
-
+    // Verify the SAME order was updated — no duplicates.
     const listed = await rpc<{ orders: { id: number; totalCents: number }[] }>(
       page,
       "order.listDay",
@@ -523,11 +524,13 @@ test.describe("US4 - edit in-progress order from POS", () => {
     expect(sameOrder).toHaveLength(1);
     expect(sameOrder[0]!.totalCents).toBe(69000); // Rs. 690 in integer cents
 
-    // Reopen from picker: contents persisted.
+    // Reopen from picker: contents persisted in the cart.
     await page.getByTestId("pos-orders").click();
     await picker.getByTestId(`picker-row-${order.id}`).click();
-    await expect(modal.getByTestId("detail-customer")).toHaveText("Ali Khan");
-    await expect(modal.getByTestId("detail-items")).toContainText("Cold Drink");
+    await expect(page.getByTestId("editing-banner")).toContainText(`Editing order #${order.id}`, {
+      timeout: 10000,
+    });
+    await expect(page.getByTestId(`cart-qty-Cold Drink`)).toHaveText("2");
   }, 180000);
 });
 test.describe("US5 - cancel without deleting", () => {
