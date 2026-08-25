@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import StatusArea from "./components/StatusArea";
 import Login, { useHealth } from "./components/Login";
 import PosView from "./components/PosView";
-import KitchenView from "./components/KitchenView";
+import OrdersView from "./components/OrdersView";
 import MenuAdmin from "./components/MenuAdmin";
 import InventoryView from "./components/InventoryView";
 import UsersAdmin from "./components/UsersAdmin";
@@ -17,9 +17,9 @@ import {
   BoxesIcon,
   CartIcon,
   ChartIcon,
+  ClipboardListIcon,
   DashboardIcon,
   DrawerIcon,
-  FlameIcon,
   GearIcon,
   LogoutIcon,
   UsersIcon,
@@ -43,7 +43,12 @@ interface NavEntry {
 const NAV: NavEntry[] = [
   { id: "dashboard", label: "Dashboard", roles: ["ADMIN", "MANAGER"], icon: <DashboardIcon /> },
   { id: "pos", label: "POS", roles: ["ADMIN", "MANAGER", "CASHIER"], icon: <CartIcon /> },
-  { id: "kitchen", label: "Kitchen", roles: ["ADMIN", "MANAGER", "KITCHEN"], icon: <FlameIcon /> },
+  {
+    id: "orders",
+    label: "Orders",
+    roles: ["ADMIN", "MANAGER", "KITCHEN"],
+    icon: <ClipboardListIcon />,
+  },
   { id: "menu", label: "Menu", roles: ["ADMIN", "MANAGER"], icon: <BookIcon /> },
   {
     id: "inventory",
@@ -66,7 +71,7 @@ const DEFAULT_TAB: Record<string, string> = {
   ADMIN: "dashboard",
   MANAGER: "dashboard",
   CASHIER: "pos",
-  KITCHEN: "kitchen",
+  KITCHEN: "orders",
   INVENTORY: "inventory",
 };
 
@@ -136,8 +141,8 @@ export default function App() {
         return <DashboardView user={me} />;
       case "pos":
         return <PosView role={me.role} user={me} />;
-      case "kitchen":
-        return <KitchenView />;
+      case "orders":
+        return <OrdersView user={me} />;
       case "menu":
         return <MenuAdmin />;
       case "inventory":

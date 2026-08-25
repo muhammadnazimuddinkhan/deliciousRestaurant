@@ -146,13 +146,20 @@ export const registry: Record<string, Def> = {
   "order.addItem": {
     roles: CASHIER_PLUS,
     description: "Add menu item line",
-    handler: (c, p) =>
-      ord.addItem(c.prisma, Number(p.orderId), Number(p.menuItemId), Number(p.quantity)),
+    handler: (c, p, a) =>
+      ord.addItem(c.prisma, Number(p.orderId), Number(p.menuItemId), Number(p.quantity), {
+        userId: a?.userId,
+        expectedUpdatedAt: p.expectedUpdatedAt as string | undefined,
+      }),
   },
   "order.removeItem": {
     roles: CASHIER_PLUS,
     description: "Remove line from draft",
-    handler: (c, p) => ord.removeItem(c.prisma, Number(p.orderId), Number(p.orderItemId)),
+    handler: (c, p, a) =>
+      ord.removeItem(c.prisma, Number(p.orderId), Number(p.orderItemId), {
+        userId: a?.userId,
+        expectedUpdatedAt: p.expectedUpdatedAt as string | undefined,
+      }),
   },
   "order.setDiscountTax": {
     roles: CASHIER_PLUS,
@@ -179,6 +186,31 @@ export const registry: Record<string, Def> = {
     roles: ["ADMIN", "MANAGER", "KITCHEN"],
     description: "Advance kitchen status",
     handler: (c, p) => ord.advanceKitchen(c.prisma, Number(p.orderId), p.to),
+  },
+  "order.listDay": {
+    roles: ALL,
+    description: "All of today's orders with items and payments",
+    handler: (c) => ord.listTodayOrders(c.prisma),
+  },
+  "order.setCustomerInfo": {
+    roles: CASHIER_PLUS,
+    description: "Set or clear customer/table labels on an editable order",
+    handler: (c, p, a) =>
+      ord.setCustomerInfo(
+        c.prisma,
+        Number(p.orderId),
+        { customerName: p.customerName, tableLabel: p.tableLabel },
+        { userId: a!.userId, expectedUpdatedAt: p.expectedUpdatedAt as string | undefined },
+      ),
+  },
+  "order.setQuantity": {
+    roles: CASHIER_PLUS,
+    description: "Change a line item quantity on an editable order",
+    handler: (c, p, a) =>
+      ord.setQuantity(c.prisma, Number(p.orderId), Number(p.orderItemId), Number(p.quantity), {
+        userId: a?.userId,
+        expectedUpdatedAt: p.expectedUpdatedAt as string | undefined,
+      }),
   },
 
   "payment.pay": {

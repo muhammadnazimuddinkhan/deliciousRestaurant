@@ -49,7 +49,7 @@ test.describe("US4 - role-based navigation", () => {
     expect(nav).toEqual([
       "Dashboard",
       "POS",
-      "Kitchen",
+      "Orders",
       "Menu",
       "Inventory",
       "Cash Drawer",
@@ -59,14 +59,14 @@ test.describe("US4 - role-based navigation", () => {
     ]);
   }, 60000);
 
-  test("CASHIER sees POS and Cash Drawer only, KITCHEN sees Kitchen only", async () => {
+  test("CASHIER sees POS and Cash Drawer only, KITCHEN sees Orders only", async () => {
     for (const [username, expected] of [
       ["cashier1", ["POS", "Cash Drawer"]],
-      ["kitchen1", ["Kitchen"]],
+      ["kitchen1", ["Orders"]],
       ["inv1", ["Inventory"]],
       [
         "manager1",
-        ["Dashboard", "POS", "Kitchen", "Menu", "Inventory", "Cash Drawer", "Reports", "System"],
+        ["Dashboard", "POS", "Orders", "Menu", "Inventory", "Cash Drawer", "Reports", "System"],
       ],
     ] as const) {
       await page.evaluate(
@@ -104,7 +104,7 @@ test.describe("US4 - role-based navigation", () => {
     await page.locator('input[autocomplete="current-password"]').fill("passw0rd-xyz");
     await page.getByRole("button", { name: /Sign in/ }).click();
     await expect(page.locator(".shell")).toBeVisible({ timeout: 15000 });
-    expect(await visibleNav()).toEqual(["Kitchen"]);
+    expect(await visibleNav()).toEqual(["Orders"]);
   }, 90000);
 });
 

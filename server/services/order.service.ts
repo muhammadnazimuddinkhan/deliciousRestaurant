@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { expectedError } from "../lib/errors";
 import { computeTotals } from "../lib/money";
+import { recordAudit } from "./audit.service";
 
 export const ORDER_STATUSES = [
   "DRAFT",
@@ -66,15 +67,19 @@ export async function addItem(
   orderId: number,
   menuItemId: number,
   quantity: number,
+  opts: { userId?: number; expectedUpdatedAt?: string } = {},
 ) {
   if (!Number.isInteger(quantity) || quantity <= 0 || quantity > 500) {
     throw expectedError("Quantity must be between 1 and 500.");
   }
   await prisma.$transaction(async (tx) => {
-    const order = await tx.order.findUnique({ where: { id: orderId } });
+    const order = await tx.order.findUnique({
+      where: { id: orderId },
+      include: { payments: true },
+    });
     if (!order) throw expectedError("Order not found.");
-    if (order.status !== "DRAFT")
-      throw expectedError("Items can only be added while the order is a draft.");
+    assertContentEditable(order);
+    assertFresh(order, opts.expectedUpdatedAt);
     const item = await tx.menuItem.findUnique({ where: { id: menuItemId } });
     if (!item || !item.isActive) throw expectedError("Menu item not found.");
     if (!item.isAvailable) throw expectedError(`"${item.name}" is currently unavailable.`);
@@ -92,12 +97,20 @@ export async function addItem(
   return recompute(prisma, orderId);
 }
 
-export async function removeItem(prisma: PrismaClient, orderId: number, orderItemId: number) {
+export async function removeItem(
+  prisma: PrismaClient,
+  orderId: number,
+  orderItemId: number,
+  opts: { userId?: number; expectedUpdatedAt?: string } = {},
+) {
   await prisma.$transaction(async (tx) => {
-    const order = await tx.order.findUnique({ where: { id: orderId } });
+    const order = await tx.order.findUnique({
+      where: { id: orderId },
+      include: { payments: true },
+    });
     if (!order) throw expectedError("Order not found.");
-    if (order.status !== "DRAFT")
-      throw expectedError("Items can only be removed while the order is a draft.");
+    assertContentEditable(order);
+    assertFresh(order, opts.expectedUpdatedAt);
     await tx.orderItem.deleteMany({ where: { id: orderItemId, orderId } });
   });
   return recompute(prisma, orderId);
@@ -170,6 +183,13 @@ export async function cancelOrder(
       data: { status: "CANCELLED", kitchenStatus: null },
     });
   });
+  await recordAudit(prisma, {
+    userId: _actor.userId,
+    action: "order.cancel",
+    entityType: "Order",
+    entityId: orderId,
+    detail: "Cancelled by staff",
+  });
   return getOrder(prisma, orderId);
 }
 
@@ -195,4 +215,113 @@ export async function kitchenBoard(prisma: PrismaClient) {
     include: { orderItems: true },
     orderBy: { createdAt: "asc" },
   });
+}
+
+export async function listTodayOrders(prisma: PrismaClient) {
+  const from = new Date();
+  from.setHours(0, 0, 0, 0);
+  const orders = await prisma.order.findMany({
+    where: { createdAt: { gte: from } },
+    include: { orderItems: true, payments: true },
+    orderBy: { createdAt: "desc" },
+  });
+  return { date: from, orders };
+}
+
+export function assertContentEditable(order: { status: string; payments?: { status: string }[] }) {
+  const capturedPayment = order.payments?.some((p) => p.status === "PAID") ?? false;
+  const editable = order.status === "DRAFT" || (order.status === "CONFIRMED" && !capturedPayment);
+  if (!editable) {
+    throw expectedError("This order can no longer be edited.");
+  }
+}
+
+function assertFresh(order: { updatedAt: Date }, expectedUpdatedAt?: string) {
+  if (expectedUpdatedAt === undefined) return;
+  const expected = new Date(expectedUpdatedAt).getTime();
+  if (Number.isNaN(expected) || expected !== order.updatedAt.getTime()) {
+    throw expectedError("Order was modified elsewhere. Reload the order and try again.");
+  }
+}
+
+function cleanLabel(label: string, value: string): string | null {
+  const trimmed = value.trim();
+  if (trimmed.length > 60) throw expectedError(`${label} must be 60 characters or fewer.`);
+  return trimmed.length === 0 ? null : trimmed;
+}
+
+export async function setCustomerInfo(
+  prisma: PrismaClient,
+  orderId: number,
+  input: { customerName?: string; tableLabel?: string },
+  opts: { userId?: number; expectedUpdatedAt?: string } = {},
+) {
+  const patch: { customerName?: string | null; tableLabel?: string | null } = {};
+  if (input.customerName !== undefined) {
+    patch.customerName = cleanLabel("Customer name", input.customerName);
+  }
+  if (input.tableLabel !== undefined) {
+    patch.tableLabel = cleanLabel("Table label", input.tableLabel);
+  }
+  if (Object.keys(patch).length === 0) throw expectedError("Nothing to update.");
+
+  await prisma.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({
+      where: { id: orderId },
+      include: { payments: true },
+    });
+    if (!order) throw expectedError("Order not found.");
+    assertContentEditable(order);
+    assertFresh(order, opts.expectedUpdatedAt);
+    await tx.order.update({ where: { id: orderId }, data: patch });
+  });
+  if (opts.userId !== undefined) {
+    await recordAudit(prisma, {
+      userId: opts.userId,
+      action: "order.setCustomerInfo",
+      entityType: "Order",
+      entityId: orderId,
+      detail: Object.keys(patch).join(", "),
+    });
+  }
+  return getOrder(prisma, orderId);
+}
+
+export async function setQuantity(
+  prisma: PrismaClient,
+  orderId: number,
+  orderItemId: number,
+  quantity: number,
+  opts: { userId?: number; expectedUpdatedAt?: string } = {},
+) {
+  if (!Number.isInteger(quantity) || quantity <= 0 || quantity > 500) {
+    throw expectedError("Quantity must be between 1 and 500.");
+  }
+  const previous = await prisma.orderItem.findFirst({ where: { id: orderItemId, orderId } });
+  await prisma.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({
+      where: { id: orderId },
+      include: { payments: true },
+    });
+    if (!order) throw expectedError("Order not found.");
+    assertContentEditable(order);
+    assertFresh(order, opts.expectedUpdatedAt);
+    const line = await tx.orderItem.findFirst({ where: { id: orderItemId, orderId } });
+    if (!line) throw expectedError("Line item not found.");
+    await tx.orderItem.update({
+      where: { id: orderItemId },
+      data: { quantity, lineTotalCents: line.unitPriceCents * quantity },
+    });
+  });
+  await recordAudit(prisma, {
+    userId: opts.userId,
+    action: "order.setQuantity",
+    entityType: "Order",
+    entityId: orderId,
+    detail:
+      previous !== null
+        ? `#${orderItemId} qty ${previous.quantity}->${quantity}`
+        : `#${orderItemId} qty ->${quantity}`,
+  });
+  return recompute(prisma, orderId);
 }

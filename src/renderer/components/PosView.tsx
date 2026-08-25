@@ -10,7 +10,10 @@ import SearchField from "./ui/SearchField";
 import Spinner from "./ui/Spinner";
 import { CartIcon, MinusIcon, PlusIcon, TrashIcon } from "./ui/icons";
 import CheckoutModal, { type PayResult } from "./CheckoutModal";
+import OrderDetailModal from "./OrderDetailModal";
+import OrderPickerModal from "./OrderPickerModal";
 import ReceiptPreviewModal from "./ReceiptPreviewModal";
+import type { OrderSummary } from "./OrdersView";
 
 interface Category {
   id: number;
@@ -91,6 +94,8 @@ export default function PosView({ role, user }: { role: string; user: { username
   const [lastPayment, setLastPayment] = useState<PayResult | null>(null);
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [profile, setProfile] = useState(RESTAURANT_PROFILE_DEFAULTS);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [picked, setPicked] = useState<OrderSummary | null>(null);
 
   const loadMenu = useCallback(async () => {
     setMenuLoading(true);
@@ -197,7 +202,7 @@ export default function PosView({ role, user }: { role: string; user: { username
   const confirm = () =>
     guard(async () => {
       await rpc("order.confirm", { orderId: order!.id });
-      setNotice(`Order #${order!.id} sent to kitchen.`);
+      setNotice(`Order #${order!.id} confirmed.`);
       discardOrder();
     });
 
@@ -270,6 +275,16 @@ export default function PosView({ role, user }: { role: string; user: { username
             onAdd={(id) => void add(id)}
             onRefresh={() => void loadMenu()}
             busy={busyLine}
+            extraAction={
+              <Button
+                variant="ghost"
+                size="sm"
+                data-testid="pos-orders"
+                onClick={() => setPickerOpen(true)}
+              >
+                Orders
+              </Button>
+            }
           />
           <aside className="cart-pane">
             <div className="cart-head">
@@ -295,6 +310,16 @@ export default function PosView({ role, user }: { role: string; user: { username
             onAdd={(id) => void add(id)}
             onRefresh={() => void loadMenu()}
             busy={busyLine}
+            extraAction={
+              <Button
+                variant="ghost"
+                size="sm"
+                data-testid="pos-orders"
+                onClick={() => setPickerOpen(true)}
+              >
+                Orders
+              </Button>
+            }
           />
           <aside className="cart-pane" data-testid="cart-pane">
             <div className="cart-head">
@@ -421,7 +446,7 @@ export default function PosView({ role, user }: { role: string; user: { username
                     data-testid="confirm-order"
                     onClick={() => void confirm()}
                   >
-                    Confirm → Kitchen
+                    Confirm order
                   </Button>
                   <Button
                     variant="primary"
@@ -453,6 +478,20 @@ export default function PosView({ role, user }: { role: string; user: { username
         method={checkout?.method ?? "CASH"}
         onClose={() => setCheckout(null)}
         onPaid={(res, fullyPaid) => void handlePaid(res, fullyPaid)}
+      />
+
+      <OrderPickerModal
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        onSelect={(o) => {
+          setPicked(o);
+          setPickerOpen(false);
+        }}
+      />
+      <OrderDetailModal
+        order={picked}
+        onClose={() => setPicked(null)}
+        onUpdated={(fresh) => setPicked(fresh)}
       />
 
       <ReceiptPreviewModal
@@ -509,6 +548,7 @@ function MenuPane({
   onAdd,
   onRefresh,
   busy,
+  extraAction,
 }: {
   categories: Category[];
   loading: boolean;
@@ -520,6 +560,7 @@ function MenuPane({
   onAdd: (menuItemId: number) => void;
   onRefresh: () => void;
   busy: boolean;
+  extraAction?: React.ReactNode;
 }) {
   return (
     <section className="menu-pane">
@@ -532,6 +573,7 @@ function MenuPane({
             testId="pos-search"
           />
         </div>
+        {extraAction}
         <Button variant="ghost" size="sm" data-testid="menu-refresh" onClick={onRefresh}>
           Refresh
         </Button>

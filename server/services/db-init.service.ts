@@ -1,7 +1,16 @@
 import type { PrismaClient } from "@prisma/client";
 import { logger } from "../lib/logger";
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
+
+// Versioned upgrades applied to databases initialized by an older bootstrap
+// (ADR-0001). Key = target schema version; value = ordered statements.
+const UPGRADES: Record<number, string[]> = {
+  3: [
+    `ALTER TABLE "Order" ADD COLUMN "customerName" TEXT`,
+    `ALTER TABLE "Order" ADD COLUMN "tableLabel" TEXT`,
+  ],
+};
 const DDL = [
   `CREATE TABLE IF NOT EXISTS "AppInitMarker" (
     "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
@@ -92,6 +101,8 @@ const DDL = [
     "totalCents" INTEGER NOT NULL DEFAULT 0,
     "discountReason" TEXT,
     "notes" TEXT,
+    "customerName" TEXT,
+    "tableLabel" TEXT,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL,
     "paidAt" DATETIME
@@ -164,23 +175,38 @@ const DDL = [
 export type InitResult = { status: "created" | "reused" | "repaired" };
 
 export async function ensureSchema(prisma: PrismaClient): Promise<InitResult> {
-  const markerVersion =
-    (await prisma.appInitMarker.findUnique({ where: { id: 1 } }).catch(() => null))
-      ?.schemaVersion ?? 0;
-  if (markerVersion > 0) {
+  const marker = await prisma.appInitMarker.findUnique({ where: { id: 1 } }).catch(() => null);
+  const markerVersion = marker?.schemaVersion ?? 0;
+  if (markerVersion >= SCHEMA_VERSION) {
     await logger.info("Database schema verified", { status: "reused" });
     return { status: "reused" };
   }
   const tablesBefore = await tableCount(prisma);
   await prisma.$transaction(async (tx) => {
-    for (const stmt of DDL) await tx.$executeRawUnsafe(stmt);
     if (markerVersion === 0) {
+      for (const stmt of DDL) await tx.$executeRawUnsafe(stmt);
+    } else {
+      for (let v = markerVersion + 1; v <= SCHEMA_VERSION; v++) {
+        for (const stmt of UPGRADES[v] ?? []) {
+          const column = /ADD COLUMN "([^"]+)"/.exec(stmt)?.[1];
+          if (column) {
+            const cols = await tx.$queryRawUnsafe<{ name: string }[]>(`PRAGMA table_info("Order")`);
+            if (cols.some((c) => c.name === column)) continue;
+          }
+          await tx.$executeRawUnsafe(stmt);
+        }
+      }
+    }
+    if (marker) {
+      await tx.appInitMarker.update({
+        where: { id: 1 },
+        data: { schemaVersion: SCHEMA_VERSION },
+      });
+    } else {
       await tx.appInitMarker.create({ data: { id: 1, schemaVersion: SCHEMA_VERSION } });
-    } else if (markerVersion < SCHEMA_VERSION) {
-      await tx.appInitMarker.update({ where: { id: 1 }, data: { schemaVersion: SCHEMA_VERSION } });
     }
   });
-  const status = tablesBefore > 0 ? "repaired" : "created";
+  const status: InitResult["status"] = tablesBefore === 0 ? "created" : "repaired";
   await logger.info("Database schema ready", { status });
   return { status };
 }

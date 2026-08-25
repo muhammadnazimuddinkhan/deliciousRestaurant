@@ -64,7 +64,16 @@ describe("P3 order lifecycle and totals", () => {
     ).rejects.toThrow(/managers/i);
     const confirmed = await ord.confirmOrder(db.prisma, order.id);
     expect(confirmed.kitchenStatus).toBe("QUEUED");
-    await expect(ord.addItem(db.prisma, order.id, item.id, 1)).rejects.toThrow(/draft/i);
+    // FR-012: confirmed-but-unpaid orders remain editable until payment is captured.
+    const edited = (await ord.addItem(db.prisma, order.id, item.id, 1)) as typeof order;
+    expect(edited.orderItems).toHaveLength(2);
+    await db.prisma.payment.create({
+      data: { orderId: order.id, method: "CASH", amountCents: edited.totalCents, status: "PAID" },
+    });
+    await db.prisma.order.update({ where: { id: order.id }, data: { status: "PAID" } });
+    await expect(ord.addItem(db.prisma, order.id, item.id, 1)).rejects.toThrow(
+      /no longer be edited/i,
+    );
   });
 
   it("kitchen transition matrix rejects skips", async () => {
